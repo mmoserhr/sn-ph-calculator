@@ -627,6 +627,15 @@
           </div>
           <p class="hint">Non‑taxable allowance — excluded from SSS/PhilHealth/Pag‑IBIG bases and from the 13th‑month accrual.</p>
         </div>
+        <div class="field">
+          <label for="e-paytype">Pay structure</label>
+          <select id="e-paytype" style="width:100%;padding:0.6rem 0.7rem;border:1px solid var(--border);border-radius:9px;background:var(--surface-alt);color:var(--ink);font-family:'Roboto',sans-serif;font-size:0.9rem;">
+            <option value="hourly" selected>Hourly — night differential + overtime</option>
+            <option value="monthly">Monthly-rate — night differential only</option>
+            <option value="basic">Basic only — no premiums</option>
+          </select>
+          <p class="hint">Night differential = 10% of basic. Overtime = 7.8125% of basic (30 min/day at 1.25×, reduced lunch).</p>
+        </div>
       </div>
 
       <div class="results">
@@ -636,10 +645,19 @@
           <span class="breakdown" id="e-net-sub">Combined gross minus employee deductions and withholding tax.</span>
         </div>
 
+        <div class="card group">
+          <h3>Gross pay</h3>
+          <div class="line"><span class="k">Basic salary</span><span class="v" id="e-basic-out"></span></div>
+          <div class="line"><span class="k">De minimis benefit</span><span class="v" id="e-deminimis-out"></span></div>
+          <div class="line" id="e-nightdiff-row"><span class="k">Night differential (10%)</span><span class="v" id="e-nightdiff-out"></span></div>
+          <div class="line" id="e-overtime-row"><span class="k">Overtime pay (7.8125%)</span><span class="v" id="e-overtime-out"></span></div>
+          <div class="line total"><span class="k">Total gross pay</span><span class="v" id="e-gross-out"></span></div>
+        </div>
+
         <div class="row2">
           <div class="card group">
             <h3>Employer-side costs</h3>
-            <p class="group-note">Statutory contributions the employer remits, plus 13th‑month accrual — not a payroll tax.</p>
+            <p class="group-note">Statutory contributions the employer remits, plus 13th‑month accrual and PTO credits — not a payroll tax.</p>
             <div class="bar" id="e-employer-bar"></div>
             <div class="legend" id="e-employer-legend"></div>
             <div class="line"><span class="k">SSS employer share (10% of MSC)</span><span class="v" id="e-sss-er"></span></div>
@@ -648,6 +666,7 @@
             <div class="line"><span class="k">Pag‑IBIG employer share (2%)</span><span class="v" id="e-pi-er"></span></div>
             <div class="line total"><span class="k">Total statutory contributions</span><span class="v" id="e-stat-total"></span></div>
             <div class="line"><span class="k">13th‑month pay accrual (base ÷ 12)</span><span class="v" id="e-13th"></span></div>
+            <div class="line"><span class="k">PTO credits (14 days, accrual shown monthly)</span><span class="v" id="e-pto"></span></div>
             <div class="line total"><span class="k">Total employer cost</span><span class="v" id="e-employer-total"></span></div>
           </div>
 
@@ -770,6 +789,12 @@
     if (!isFinite(n)) n = 0;
     return "₱" + n.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
+  function pesoWhole(n) {
+    if (!isFinite(n)) n = 0;
+    var t = Math.trunc(n);
+    var sign = t < 0 ? "-" : "";
+    return sign + "₱" + Math.abs(t).toLocaleString("en-PH");
+  }
   function usd(n) {
     if (!isFinite(n)) n = 0;
     return "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -789,18 +814,18 @@
 
   function withholdingTax(taxable) {
     if (taxable <= 20833) return 0;
-    if (taxable <= 33333) return (taxable - 20833) * 0.15;
-    if (taxable <= 66667) return 1875 + (taxable - 33333) * 0.2;
-    if (taxable <= 166667) return 8541.8 + (taxable - 66667) * 0.25;
-    if (taxable <= 666667) return 33541.8 + (taxable - 166667) * 0.3;
-    return 183541.8 + (taxable - 666667) * 0.35;
+    if (taxable <= 33332) return (taxable - 20833) * 0.15;
+    if (taxable <= 66666) return 1875 + (taxable - 33332) * 0.2;
+    if (taxable <= 166666) return 8541.8 + (taxable - 66666) * 0.25;
+    if (taxable <= 666666) return 33541.8 + (taxable - 166666) * 0.3;
+    return 183541.8 + (taxable - 666666) * 0.35;
   }
   function bracketLabel(taxable) {
     if (taxable <= 20833) return "0% bracket";
-    if (taxable <= 33333) return "15% bracket";
-    if (taxable <= 66667) return "20% bracket";
-    if (taxable <= 166667) return "25% bracket";
-    if (taxable <= 666667) return "30% bracket";
+    if (taxable <= 33332) return "15% bracket";
+    if (taxable <= 66666) return "20% bracket";
+    if (taxable <= 166666) return "25% bracket";
+    if (taxable <= 666666) return "30% bracket";
     return "35% bracket";
   }
 
@@ -813,30 +838,37 @@
     return 2202500 + (taxable - 8000000) * 0.35;
   }
 
-  function employerBundle(baseSalary, deMinimis) {
-    var combinedGross = baseSalary + deMinimis;
+  function employerBundle(baseSalary, deMinimis, payType) {
+    baseSalary = Math.trunc(baseSalary);
+    deMinimis = Math.trunc(deMinimis);
+    var nightDiff = payType !== "basic" ? Math.trunc(baseSalary * 0.10) : 0;
+    var overtime = payType === "hourly" ? Math.trunc(baseSalary * 0.078125) : 0;
+    var combinedGross = baseSalary + deMinimis + nightDiff + overtime;
+
     var msc = sssMSC(baseSalary);
-    var sssEr = msc * 0.10;
+    var sssEr = Math.round(msc * 0.10);
     var ec = sssEC(msc);
     var phBase = philHealthBase(baseSalary);
-    var phEr = phBase * 0.025;
+    var phEr = Math.round(phBase * 0.025);
     var piBase = pagIbigBase(baseSalary);
-    var piEr = piBase * 0.02;
+    var piEr = Math.round(piBase * 0.02);
     var statTotal = sssEr + ec + phEr + piEr;
-    var accrual13 = baseSalary / 12;
-    var employerTotal = combinedGross + statTotal + accrual13;
+    var accrual13 = Math.trunc(baseSalary / 12);
+    var ptoCredits = Math.trunc((baseSalary / 173) * 8 * 1.17);
+    var employerTotal = combinedGross + statTotal + accrual13 + ptoCredits;
 
-    var sssEe = msc * 0.05;
-    var phEe = phBase * 0.025;
-    var piEe = piBase * 0.02;
+    var sssEe = Math.round(msc * 0.05);
+    var phEe = Math.round(phBase * 0.025);
+    var piEe = Math.round(piBase * 0.02);
     var eeTotal = sssEe + phEe + piEe;
     var taxable = baseSalary - eeTotal;
-    var wtax = withholdingTax(taxable);
+    var wtax = Math.trunc(withholdingTax(taxable));
     var net = combinedGross - eeTotal - wtax;
 
     return {
+      nightDiff: nightDiff, overtime: overtime,
       combinedGross: combinedGross, msc: msc, sssEr: sssEr, ec: ec, phBase: phBase, phEr: phEr,
-      piBase: piBase, piEr: piEr, statTotal: statTotal, accrual13: accrual13, employerTotal: employerTotal,
+      piBase: piBase, piEr: piEr, statTotal: statTotal, accrual13: accrual13, ptoCredits: ptoCredits, employerTotal: employerTotal,
       sssEe: sssEe, phEe: phEe, piEe: piEe, eeTotal: eeTotal, taxable: taxable, wtax: wtax, net: net
     };
   }
@@ -856,6 +888,7 @@
   var eSalary = document.getElementById("e-salary");
   var eSalaryRange = document.getElementById("e-salary-range");
   var eDeMinimis = document.getElementById("e-deminimis");
+  var ePayType = document.getElementById("e-paytype");
 
   function syncSalaryInputs(src) {
     if (src === "range") eSalary.value = eSalaryRange.value;
@@ -867,26 +900,36 @@
   function renderEmployee() {
     var base = Math.max(parseFloat(eSalary.value) || 0, 0);
     var dm = Math.max(parseFloat(eDeMinimis.value) || 0, 0);
-    var b = employerBundle(base, dm);
+    var payType = ePayType.value;
+    var b = employerBundle(base, dm, payType);
 
-    document.getElementById("e-net").textContent = peso(b.net);
+    document.getElementById("e-net").textContent = pesoWhole(b.net);
     document.getElementById("e-net-sub").textContent =
-      "Combined gross " + peso(b.combinedGross) + " − deductions " + peso(b.eeTotal) + " − withholding " + peso(b.wtax) + ".";
+      "Combined gross " + pesoWhole(b.combinedGross) + " − deductions " + pesoWhole(b.eeTotal) + " − withholding " + pesoWhole(b.wtax) + ".";
 
-    document.getElementById("e-sss-er").textContent = peso(b.sssEr);
-    document.getElementById("e-ec").textContent = peso(b.ec);
-    document.getElementById("e-ph-er").textContent = peso(b.phEr);
-    document.getElementById("e-pi-er").textContent = peso(b.piEr);
-    document.getElementById("e-stat-total").textContent = peso(b.statTotal);
-    document.getElementById("e-13th").textContent = peso(b.accrual13);
-    document.getElementById("e-employer-total").textContent = peso(b.employerTotal);
+    document.getElementById("e-basic-out").textContent = pesoWhole(base);
+    document.getElementById("e-deminimis-out").textContent = pesoWhole(dm);
+    document.getElementById("e-nightdiff-out").textContent = pesoWhole(b.nightDiff);
+    document.getElementById("e-overtime-out").textContent = pesoWhole(b.overtime);
+    document.getElementById("e-gross-out").textContent = pesoWhole(b.combinedGross);
+    document.getElementById("e-nightdiff-row").style.display = payType === "basic" ? "none" : "flex";
+    document.getElementById("e-overtime-row").style.display = payType === "hourly" ? "flex" : "none";
 
-    document.getElementById("e-sss-ee").textContent = peso(b.sssEe);
-    document.getElementById("e-ph-ee").textContent = peso(b.phEe);
-    document.getElementById("e-pi-ee").textContent = peso(b.piEe);
-    document.getElementById("e-ee-total").textContent = peso(b.eeTotal);
-    document.getElementById("e-taxable").textContent = peso(b.taxable);
-    document.getElementById("e-wtax").textContent = peso(b.wtax);
+    document.getElementById("e-sss-er").textContent = pesoWhole(b.sssEr);
+    document.getElementById("e-ec").textContent = pesoWhole(b.ec);
+    document.getElementById("e-ph-er").textContent = pesoWhole(b.phEr);
+    document.getElementById("e-pi-er").textContent = pesoWhole(b.piEr);
+    document.getElementById("e-stat-total").textContent = pesoWhole(b.statTotal);
+    document.getElementById("e-13th").textContent = pesoWhole(b.accrual13);
+    document.getElementById("e-pto").textContent = pesoWhole(b.ptoCredits);
+    document.getElementById("e-employer-total").textContent = pesoWhole(b.employerTotal);
+
+    document.getElementById("e-sss-ee").textContent = pesoWhole(b.sssEe);
+    document.getElementById("e-ph-ee").textContent = pesoWhole(b.phEe);
+    document.getElementById("e-pi-ee").textContent = pesoWhole(b.piEe);
+    document.getElementById("e-ee-total").textContent = pesoWhole(b.eeTotal);
+    document.getElementById("e-taxable").textContent = pesoWhole(b.taxable);
+    document.getElementById("e-wtax").textContent = pesoWhole(b.wtax);
     document.getElementById("e-bracket-pill").textContent = bracketLabel(b.taxable);
 
     var parts = [
@@ -914,6 +957,7 @@
   eSalary.addEventListener("input", function () { syncSalaryInputs("num"); renderEmployee(); saveState(); });
   eSalaryRange.addEventListener("input", function () { syncSalaryInputs("range"); renderEmployee(); saveState(); });
   eDeMinimis.addEventListener("input", function () { renderEmployee(); saveState(); });
+  ePayType.addEventListener("change", function () { renderEmployee(); saveState(); });
 
   // ---------------- Reference table panel ----------------
   var defaultSalaries = [28000, 30000, 33000, 35000, 37000, 38000, 40000, 42000, 43000, 44000, 45000, 48000, 50000, 75000, 110000, 150000, 155000];
@@ -1030,7 +1074,7 @@
   function saveState() {
     try {
       localStorage.setItem("sahod-calc-state", JSON.stringify({
-        salary: eSalary.value, deminimis: eDeMinimis.value, rate: cRate.value, fx: cFx.value
+        salary: eSalary.value, deminimis: eDeMinimis.value, paytype: ePayType.value, rate: cRate.value, fx: cFx.value
       }));
     } catch (e) { /* storage unavailable — ignore */ }
   }
@@ -1041,6 +1085,7 @@
       var s = JSON.parse(raw);
       if (s.salary) { eSalary.value = s.salary; eSalaryRange.value = clamp(parseFloat(s.salary) || 0, 10000, 150000); }
       if (s.deminimis) eDeMinimis.value = s.deminimis;
+      if (s.paytype) ePayType.value = s.paytype;
       if (s.rate) cRate.value = s.rate;
       if (s.fx) cFx.value = s.fx;
     } catch (e) { /* ignore malformed/unavailable storage */ }
